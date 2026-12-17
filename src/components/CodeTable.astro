@@ -5,6 +5,14 @@ interface Row { code: string; meaning: string; action: string; pro?: boolean }
 // 每列有自己的錨點（例如 #code-e1），讀者可以直接分享某一碼。同頁有兩張表時用 idPrefix 區分。
 interface Props { rows: Row[]; caption?: string; idPrefix?: string }
 const { rows, caption, idPrefix = 'code' } = Astro.props;
+// 大部分列都是「找原廠＋同一句處理」時，第三欄每列重複同一句，對讀者沒用（站主 2026-12-17）：
+// 改成兩欄，那句話在表上方說一次；處理方式不同的少數列，寫在「意思」欄下方。
+const counts = new Map<string, number>();
+for (const r of rows) if (r.pro) counts.set(r.action, (counts.get(r.action) ?? 0) + 1);
+const [common, commonN] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
+const compact = rows.length >= 6 && commonN >= rows.length * 0.7;
+const allSame = compact && commonN === rows.length;
+const isCommon = (r: Row) => r.pro && r.action === common;
 const seen = new Map<string, number>();
 const anchor = (code: string) => {
   const base = `${idPrefix}-${code.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'dash'}`;
@@ -13,18 +21,23 @@ const anchor = (code: string) => {
   return n === 1 ? base : `${base}-${n}`;
 };
 ---
+{compact && (allSame
+  ? <p class="pro-note"><strong>這張表的代碼都要聯絡原廠</strong>：{common}</p>
+  : <p class="pro-note">除了下方另外寫出處理方式的代碼，<strong>其餘都要聯絡原廠</strong>：{common}</p>)}
 <div class="table-wrap">
   <table class="codes">
     {caption && <caption>{caption}</caption>}
-    <thead><tr><th scope="col">代碼／燈號</th><th scope="col">意思</th><th scope="col">你可以做什麼</th></tr></thead>
+    <thead><tr><th scope="col">代碼／燈號</th><th scope="col">意思</th>{!compact && <th scope="col">你可以做什麼</th>}</tr></thead>
     <tbody>
       {rows.map((r) => {
         const id = anchor(r.code);
         return (
-        <tr id={id} class:list={{ pro: r.pro }}>
+        <tr id={id} class:list={{ pro: r.pro && !(compact && isCommon(r)) }}>
           <th scope="row"><a href={`#${id}`}><code>{r.code}</code></a></th>
-          <td>{r.meaning}</td>
-          <td>{r.pro ? <><strong>請聯絡原廠</strong>　{r.action}</> : r.action}</td>
+          <td>{r.meaning}{compact && !isCommon(r) && (
+            <span class="act">{r.pro ? <><strong>請聯絡原廠</strong>　{r.action}</> : <>你可以：{r.action}</>}</span>
+          )}</td>
+          {!compact && <td>{r.pro ? <><strong>請聯絡原廠</strong>　{r.action}</> : r.action}</td>}
         </tr>
         );
       })}
@@ -41,4 +54,7 @@ const anchor = (code: string) => {
   tr { scroll-margin-top: 80px; }
   tr:target { background: var(--rule); }
   .pro strong { color: var(--warn); }
+  .pro-note { margin: 1.2em 0 -0.6em; }
+  .pro-note strong { color: var(--warn); }
+  .act { display: block; margin-top: 4px; font-size: .92em; color: var(--muted); }
 </style>
